@@ -14,9 +14,17 @@ NAMES = {   # dialogName → 한글(기존 번역 표기, 번역에 없는 셋�
     # 12-18 대본(script.scr)의 «대화 시작» 이름(.dbin 바로 앞) — 이름표는 여기서 옴
     'Bartley': '바틀리', 'Eldrith': '엘드리스', 'Karne': '카른', 'Keledon': '켈레돈', 'Sleyvas': '슬레이바스', 'sleyvas': '슬레이바스',
     'Xantam': '잔탐', "Sess'sth": '세스시스',
+    # 12-18 주인공 기본 이름(실행 파일 0x2B1E60 등, 코드가 고정 길이로 복사 — 비교 없음)
+    'Kromlech': '크롬레크', 'Adrianna': '아드리아나', 'Vahn': '반',
 }
 REPURPOSE_MIN = 0x80
 def syllables(): return sorted({c for v in NAMES.values() for c in v})
+def plan_bytes():
+    """음절 → (바이트, None) — 0xA1 부터 차례로(이름표·대화하기·기본 이름 모두 인게임 일본어 글꼴로 찍힘, 12-18 확인)"""
+    syl = syllables(); assert len(syl) <= 0xFF - 0xA1 + 1, ('이름 바이트 부족', len(syl))
+    return {s: (0xA1 + i, None) for i, s in enumerate(syl)}
+
+
 def plan(F):
     """음절 → (바이트, 글자 칸 번호) — 칸 = 일본판에서 안 쓰는 악센트·기호(0xA1 이상, 버튼 0x80~0x86 제외)"""
     asc = list(struct.unpack_from('<256H', F.b, 0x14))
@@ -139,3 +147,15 @@ def pick_base(cell, size):
             if best is None or sc < best[0]: best = (sc, base)
         except AssertionError: continue
     return best[1]
+
+
+ELF_NAMES = [(0x2B1E60, 'Kromlech', 9), (0x2B1E70, 'Adrianna', 9), (0x2C68D0, 'Vahn', 5)]   # (가상 주소, 영어, 코드가 복사하는 바이트 수)
+
+
+def patch_elf(b, P, va2off):
+    b = bytearray(b)
+    for va, en, n in ELF_NAMES:
+        o = va2off(va); assert bytes(b[o:o + len(en) + 1]) == en.encode() + b'\0', ('기본 이름 자리 다름', en)
+        enc = encode(en, P); assert len(enc) + 1 <= n
+        b[o:o + len(en) + 1] = enc + b'\0' * (len(en) + 1 - len(enc))
+    return bytes(b)

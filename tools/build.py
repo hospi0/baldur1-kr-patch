@@ -164,12 +164,7 @@ def main(out):
                     rows.append((k, layout(base, k, t, v, M, report), v))
                 plan.append((f, gn, nm, base, rows))
     # 2a) 이름표 계획(영문 글꼴 바이트) 먼저 — 인게임 글꼴 1바이트 표 연결에 씀
-    fl_ = bytearray(get('/BG/DATA/FONT.LMP;1')); NP = None
-    for n_, o_, s_ in sbfs.lmp(bytes(fl_)):
-        nb_, P_ = nameplate.patch_font(bytes(fl_[o_:o_ + s_])); assert len(nb_) == s_
-        if NP is None: NP = P_
-        assert {k: v[0] for k, v in P_.items()} == {k: v[0] for k, v in NP.items()}, '글꼴마다 이름 바이트가 달라짐'
-        fl_[o_:o_ + s_] = nb_
+    NP = nameplate.plan_bytes()
     # 2) 글꼴: 필요한 글자 → 희생 한자(남는 일본어에 안 쓰이는 것, 일본어 사용 빈도 낮은 순)
     need = sorted({c for *_, rows in plan for k, t, v in rows if t for c in t if ('가' <= c <= '힣') or (c in PUNCT and is_ko(t))} | set(NP))
     keep_ja = collections.Counter(c for *_, rows in plan for k, t, v in rows if t is None for c in v)
@@ -214,7 +209,15 @@ def main(out):
             buf[fo:fo + fs] = nb
         fonts[lmpn] = bytes(buf)
     # 2b) 이름표 글꼴(2a 에서 고친 FONT.LMP)
-    # ⛔FONT.LMP(영문 글꼴)는 이름표에 안 쓰임(12-18 RAM 확인) → 원본 그대로(바이트 배정 계획 NP 만 씀)
+    # ⛔FONT.LMP(영문 글꼴)는 이름표에 안 쓰임(12-18 RAM 확인) → 원본 그대로
+    # 2c) 주인공 기본 이름(실행 파일)
+    import pycdlib as _pc
+    elf = get('/SLPS_251.40;1'); ph = struct.unpack_from('<I', elf, 0x1c)
+    segs = [struct.unpack_from('<IIIIII', elf, ph[0] + 32 * i) for i in range(struct.unpack_from('<H', elf, 0x2c)[0])]
+    def va2off(v):
+        for t, off, va, pa, fsz, msz in segs:
+            if t == 1 and va <= v < va + fsz: return off + v - va
+    fonts['/SLPS_251.40;1'] = nameplate.patch_elf(elf, NP, va2off)
     # 3) 글 쓰기 — 파일별로 묶음 다시 쓰기(크기 그대로)
     newfiles = dict(fonts); byfile = collections.defaultdict(list)
     for f, gn, nm, base, rows in plan: byfile[f].append((gn, nm, base, rows))
